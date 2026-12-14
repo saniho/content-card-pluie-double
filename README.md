@@ -86,7 +86,7 @@ tick_length: 14
 | `center_entity` | global | 1re entité | Entité du centre du cercle |
 | `duration_min` | global | `60` | Durée couverte par l'anneau (minutes) |
 | `ticks` | global | `60` | Nombre de graduations par anneau |
-| `tick_length` | global | `14` | Longueur des traits (unités SVG, min 8) |
+| `tick_length` | global | `14` | Longueur des traits (unités SVG, 8 à 30) |
 
 ## Prévisions supportées
 

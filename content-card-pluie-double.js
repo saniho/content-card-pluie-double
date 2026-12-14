@@ -419,7 +419,10 @@ class MeteoDialCard extends HTMLElement {
       ...config,
       ticks: Math.max(1, Math.floor(Number(config.ticks) || TICKS_DEFAULT)),
       duration_min: Math.max(1, Number(config.duration_min) || DURATION_DEFAULT),
-      tick_length: Math.max(8, Number(config.tick_length) || TICK_LENGTH_DEFAULT),
+      tick_length: Math.min(
+        30,
+        Math.max(8, Number(config.tick_length) || TICK_LENGTH_DEFAULT)
+      ),
       items,
     };
     this._signature = this._hass ? this._stateSignature(this._hass) : null;
@@ -656,9 +659,25 @@ class MeteoDialCard extends HTMLElement {
 
     const lastRIn = rings[rings.length - 1].rIn;
     const insetPct = Math.max(8, (105 - lastRIn) / 2);
-    const tempCqw = ((lastRIn - 5) * 0.34).toFixed(1);
-    const iconCqw = ((lastRIn - 5) * 0.34).toFixed(1);
-    const subCqw = ((lastRIn - 5) * 0.11).toFixed(1);
+    const centerPct = 100 - 2 * insetPct;
+    // Taille du centre calculée pour que icône + température + espacement
+    // tiennent dans la largeur disponible, y compris avec « -12°C » (la ligne
+    // déborderait sinon sur l'anneau intérieur).
+    const tempText = temp ? String(Math.round(temp.value)) : "–";
+    const tempEm = temp
+      ? tempText.replace("-", "").length * 0.72 +
+        (tempText.startsWith("-") ? 0.4 : 0) +
+        0.45 +
+        (temp.unit ? 0.28 : 0)
+      : 0.6;
+    const gapCqw = 2.5;
+    const tempSize = Math.max(
+      7,
+      Math.min(19.7, (centerPct - 4 - gapCqw) / (0.9 + tempEm))
+    );
+    const tempCqw = tempSize.toFixed(1);
+    const iconCqw = (tempSize * 0.9).toFixed(1);
+    const subCqw = (tempSize * 0.32).toFixed(1);
 
     return `
       <div class="dial">
@@ -823,7 +842,7 @@ class MeteoDialCard extends HTMLElement {
         .main {
           display: flex;
           align-items: center;
-          gap: 8px;
+          gap: 2.5cqw;
         }
         .main ha-icon {
           display: inline-flex;
@@ -1019,7 +1038,7 @@ class MeteoDialCardEditor extends HTMLElement {
           </div>
           <div class="field">
             <label>Longueur traits</label>
-            <input type="number" min="6" max="30" data-path="tick_length"
+            <input type="number" min="8" max="30" data-path="tick_length"
               value="${c.tick_length ?? 14}">
           </div>
         </div>
