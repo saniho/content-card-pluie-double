@@ -27,7 +27,14 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
 
 ## Installation
 
-### Option A — HACS (recommandé)
+### Option A — Marketplace (Home Assistant 2026.11 et plus)
+
+1. **Paramètres → Marketplace → Ajouter depuis un lien**
+2. Entrez `https://github.com/saniho/content-card-pluie-double`
+3. Si le type est demandé, choisissez **Dashboard** → **Ajouter**
+4. Ouvrez la fiche **Pluie Double** → **Installer**, puis rechargez le navigateur
+
+### Option A bis — HACS (Home Assistant 2026.10 et plus anciens)
 
 1. HACS → menu **⋮** → **Dépôts personnalisés**
 2. Entrez `https://github.com/saniho/content-card-pluie-double`,
