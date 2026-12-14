@@ -19,10 +19,11 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
 - 🎨 **Couleur d'intensité** : gris (sec) → bleu clair → bleu foncé (pluie)
 - 🌡️ **Centre unique** : icône météo, température, ressenti
 - 🏷️ **Légende** : nom de la station, température, prévision, pastille
-  indiquant l'anneau concerné
+  indiquant l'anneau concerné (masquable)
 - ⏱️ Marqueur **EN COURS** à 12 h (= maintenant) et heure de mise à jour
 - 🖱️ Clic sur une ligne de légende ou sur le cercle → popup *more-info*
 - 🎛️ **Éditeur visuel** dans Lovelace (aucun YAML obligatoire)
+- 🏷️ **Version** affichée dans l'éditeur et dans la console du navigateur
 - 🌓 Compatible thème clair / sombre (variables de thème HA)
 
 ## Installation
@@ -59,6 +60,8 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
 - une case **Afficher un 2ᵉ anneau (intérieur)** + ses champs
 - l'entité du **centre** (défaut : anneau extérieur)
 - les **réglages** : durée, graduations, longueur des traits
+- **masquer les titres** au-dessus du cercle
+- la **version** du composant en bas du formulaire
 
 ### YAML
 
@@ -75,6 +78,7 @@ center_entity: sensor.apimeteomarine_brest  # optionnel
 duration_min: 60
 ticks: 60
 tick_length: 14
+hide_titles: false   # true = masque la légende au-dessus du cercle
 ```
 
 ## Options
@@ -94,6 +98,7 @@ tick_length: 14
 | `duration_min` | global | `60` | Durée couverte par l'anneau (minutes) |
 | `ticks` | global | `60` | Nombre de graduations par anneau |
 | `tick_length` | global | `14` | Longueur des traits (unités SVG, 8 à 30) |
+| `hide_titles` | global | `false` | Masque les lignes de légende (nom, température, prévision) au-dessus du cercle |
 
 ## Prévisions supportées
 
@@ -126,6 +131,34 @@ Les valeurs en **%** sont détectées automatiquement (seuil 10 %), sinon seuil
 Ouvrez `demo.html` dans un navigateur (données simulées, aucune installation
 requise) : la card y est affichée avec l'éditeur de configuration et le YAML
 généré en direct.
+
+## Versions
+
+La version courante est **1.0.0**. Elle suit le
+[versionnage sémantique](https://semver.org/lang/fr/) :
+
+- correctif → `1.0.1`
+- nouvelle option ou fonctionnalité → `1.1.0`
+- changement incompatible → `2.0.0`
+
+À chaque release :
+
+1. incrémenter `CARD_VERSION` en haut de `content-card-pluie-double.js` ;
+2. committer sur `main` ;
+3. créer le tag et la release GitHub `vX.Y.Z` :
+
+   ```bash
+   git tag v1.0.0
+   git push origin main --tags
+   gh release create v1.0.0 --title "v1.0.0" --notes "Nouveautés…"
+   ```
+
+Le Marketplace et HACS utilisent le **tag de release** comme version installée :
+sans nouveau tag, ils continuent de proposer la version précédente, même si
+`main` a changé.
+
+Pour vérifier la version chargée dans Home Assistant : console du navigateur
+(F12), ou bas du formulaire de configuration de la carte.
 
 ## Crédits
 

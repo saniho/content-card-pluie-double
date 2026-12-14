@@ -19,6 +19,7 @@
  *   ticks: 60               # nombre de graduations par anneau (défaut 60)
  *   tick_length: 14         # longueur des traits en unités SVG (défaut 14,
  *                           # 8 minimum ; chaque anneau intérieur -3)
+ *   hide_titles: false      # masque les lignes de légende au-dessus du cercle
  *   center_entity: sensor.apimeteomarine_brest   # optionnel
  *   entities:
  *     - entity: sensor.apimeteomarine_brest      # anneau extérieur
@@ -38,6 +39,9 @@
  *   valeur : precipitation | rain | precipitation_amount | value | mm |
  *            precipitation_probability | probability | chance
  * --------------------------------------------------------------------------- */
+
+/** Version du composant (semver), à incrémenter à chaque release. */
+const CARD_VERSION = "1.0.0";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -386,6 +390,8 @@ function formatTime(iso) {
 /* -------------------------------------------------------------------------- */
 
 class MeteoDialCard extends HTMLElement {
+  static version = CARD_VERSION;
+
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
@@ -423,6 +429,7 @@ class MeteoDialCard extends HTMLElement {
         30,
         Math.max(8, Number(config.tick_length) || TICK_LENGTH_DEFAULT)
       ),
+      hide_titles: config.hide_titles === true || config.hide_titles === "true",
       items,
     };
     this._signature = this._hass ? this._stateSignature(this._hass) : null;
@@ -619,10 +626,12 @@ class MeteoDialCard extends HTMLElement {
         : this._renderTicks(null, rings[i], cfg, { valueKey: "" });
     });
 
-    /* --- légende --- */
-    const legendHtml = data
-      .map(
-        (d, i) => `
+    /* --- légende (masquée si hide_titles) --- */
+    const legendHtml = cfg.hide_titles
+      ? ""
+      : data
+          .map(
+            (d, i) => `
         <div class="legend-row" data-entity="${d.item.entity}">
           <div class="l-top">
             ${this._renderGlyph(i, items.length)}
@@ -637,8 +646,8 @@ class MeteoDialCard extends HTMLElement {
           </div>
           <div class="l-head">${d.headline}</div>
         </div>`
-      )
-      .join("");
+          )
+          .join("");
 
     /* --- centre --- */
     const centerData = data.find((d) => d.item === centerItem) || data[0];
@@ -681,7 +690,7 @@ class MeteoDialCard extends HTMLElement {
 
     return `
       <div class="dial">
-        <div class="legend">${legendHtml}</div>
+        ${legendHtml ? `<div class="legend">${legendHtml}</div>` : ""}
         <div class="now">
           <span>EN COURS</span>
           <i class="now-line"></i>
@@ -985,6 +994,12 @@ class MeteoDialCardEditor extends HTMLElement {
         }
         input:focus { outline: 2px solid var(--primary-color, #03a9f4); }
         ha-entity-picker { display: block; }
+        .version {
+          margin-top: 4px;
+          font-size: .7rem;
+          text-align: right;
+          color: var(--secondary-text-color);
+        }
       </style>
       <div class="editor">
         <div class="section">Anneau extérieur</div>
@@ -1042,6 +1057,16 @@ class MeteoDialCardEditor extends HTMLElement {
               value="${c.tick_length ?? 14}">
           </div>
         </div>
+
+        <div class="section">Affichage</div>
+        <label class="check">
+          <input type="checkbox" data-toggle="hide_titles" ${
+            c.hide_titles ? "checked" : ""
+          }>
+          Masquer les titres au-dessus du cercle
+        </label>
+
+        <div class="version">Pluie Double v${CARD_VERSION}</div>
       </div>`;
 
     this._wire();
@@ -1060,6 +1085,17 @@ class MeteoDialCardEditor extends HTMLElement {
           this._config.entities.splice(1, 1);
         }
         this._render();
+        this._emit();
+      });
+    }
+
+    const hideTitles = this.shadowRoot.querySelector(
+      '[data-toggle="hide_titles"]'
+    );
+    if (hideTitles) {
+      hideTitles.addEventListener("change", () => {
+        if (hideTitles.checked) this._config.hide_titles = true;
+        else delete this._config.hide_titles;
         this._emit();
       });
     }
@@ -1106,6 +1142,12 @@ class MeteoDialCardEditor extends HTMLElement {
 }
 
 customElements.define("content-card-pluie-double-editor", MeteoDialCardEditor);
+
+console.info(
+  `%c CONTENT-CARD-PLUIE-DOUBLE %c v${CARD_VERSION} `,
+  "color:#fff;background:#0288d1;font-weight:700;border-radius:3px 0 0 3px;padding:2px 4px",
+  "color:#0288d1;background:#e1f5fe;border-radius:0 3px 3px 0;padding:2px 4px"
+);
 
 if (!window.customCards) window.customCards = [];
 window.customCards.push({
