@@ -74,7 +74,7 @@ tick_length: 14
 
 | Option | Niveau | Défaut | Description |
 | --- | --- | --- | --- |
-| `entities` | global | — | Liste de 1 à 2 entités (objet ou `entity_id` simple) |
+| `entities` | global | — | Liste de 1 à 2 entités (objet ou `entity_id` simple) ; au-delà de 2, un avertissement console et les entités en trop sont ignorées |
 | `entities[].name` | entité | `friendly_name` | Nom affiché dans la légende |
 | `entities[].temperature` | entité | état de l'entité | Entité dédiée pour la température |
 | `entities[].feels_like` | entité | attribut de l'entité | Entité dédiée pour le ressenti |
@@ -90,10 +90,18 @@ tick_length: 14
 
 ## Prévisions supportées
 
-La card lit le forecast dans les attributs de l'entité, recherchés dans cet
-ordre : `forecast`, `hourly_forecast`, `forecast_hourly`,
-`precipitation_forecast`, `next_hour`, `minutely` (ou un nom imposé avec
+La card lit le forecast dans les attributs de l'entité, recherchés du plus fin
+au plus grossier : `minutely`, `next_hour`, `hourly_forecast`,
+`forecast_hourly`, `precipitation_forecast`, `forecast` (ou un nom imposé avec
 `forecast_attribute`).
+
+Les séries dont l'écart médian entre échéances dépasse 3 h (typiquement une
+prévision journalière) ne sont pas extrapolées : la carte affiche « Prévision
+trop peu détaillée (minute/heure requise) ». `forecast_attribute` permet de
+forcer une série précise et désactive cette détection.
+
+Les graduations sans donnée sont affichées en gris très clair (inconnu) et ne
+sont pas comptées comme « sec » dans le titre.
 
 Formes acceptées :
 

@@ -28,9 +28,11 @@
  *     - entity: sensor.apimeteomarine_dunkerque   # anneau intérieur
  *       name: Dunkerque
  *
- * Attributs de forecast gérés (dans l'ordre de recherche) :
- *   forecast, hourly_forecast, forecast_hourly, precipitation_forecast,
- *   next_hour, minutely
+ * Attributs de forecast gérés (du plus fin au plus grossier) :
+ *   minutely, next_hour, hourly_forecast, forecast_hourly,
+ *   precipitation_forecast, forecast
+ * Une série dont l'écart médian dépasse 3 h (journalière) est signalée au lieu
+ * d'être extrapolée ; `forecast_attribute` force une série précise.
  * Forme des entrées acceptée : nombre brut, ou objet avec
  *   temps  : datetime | time | date | timestamp | hour
  *   valeur : precipitation | rain | precipitation_amount | value | mm |
@@ -108,24 +110,44 @@ function pickAttr(stateObj, keys) {
   return null;
 }
 
+const FORECAST_KEYS = [
+  "minutely",
+  "next_hour",
+  "hourly_forecast",
+  "forecast_hourly",
+  "precipitation_forecast",
+  "forecast",
+];
+
+/** Écart médian entre deux échéances, en ms (null si non calculable). */
+function medianStepMs(entries) {
+  const times = entries
+    .map((e) => e.t)
+    .filter((t) => typeof t === "number")
+    .sort((a, b) => a - b);
+  if (times.length < 2) return null;
+  const deltas = [];
+  for (let i = 1; i < times.length; i++) deltas.push(times[i] - times[i - 1]);
+  deltas.sort((a, b) => a - b);
+  const mid = Math.floor(deltas.length / 2);
+  return deltas.length % 2
+    ? deltas[mid]
+    : (deltas[mid - 1] + deltas[mid]) / 2;
+}
+
 /** Extrait et normalise la série de prévision de précipitations. */
 function parseForecast(stateObj, cfg) {
   const attrs = (stateObj && stateObj.attributes) || {};
   const keys = cfg.forecast_attribute
     ? [cfg.forecast_attribute]
-    : [
-        "forecast",
-        "hourly_forecast",
-        "forecast_hourly",
-        "precipitation_forecast",
-        "next_hour",
-        "minutely",
-      ];
+    : FORECAST_KEYS;
 
   let raw = null;
+  let chosenKey = null;
   for (const k of keys) {
-    if (Array.isArray(attrs[k])) {
+    if (Array.isArray(attrs[k]) && attrs[k].length) {
       raw = attrs[k];
+      chosenKey = k;
       break;
     }
   }
@@ -192,7 +214,15 @@ function parseForecast(stateObj, cfg) {
   }
 
   if (!entries.length) return null;
-  return { entries, valueKey };
+
+  const step = medianStepMs(entries);
+  // Une prévision journalière (ou espacée de 3 h et plus) ne permet pas de
+  // remplir un anneau minute de façon fiable : on la signale au lieu de
+  // l'extrapoler. `forecast_attribute` reste un choix explicite de l'utilisateur.
+  const coarse =
+    !cfg.forecast_attribute && step !== null && step > 3 * 3600 * 1000;
+
+  return { entries, valueKey, key: chosenKey, coarse };
 }
 
 /** Projette la série sur N ticks allant de "maintenant" à +duration_min. */
@@ -222,24 +252,48 @@ function tickValues(fc, nowMs, durationMin, ticks) {
 }
 
 function forecastHeadline(vals, durationMin, ticks, fc) {
-  const known = vals.filter((v) => v !== null);
-  if (!known.length) return "Prévision de précipitation indisponible";
-
   const isProb = /prob|chance|percent/i.test(fc.valueKey || "");
   const threshold = isProb ? 10 : 0.1;
+  const perTick = durationMin / ticks;
+
+  const firstKnown = vals.findIndex((v) => v !== null);
+  if (firstKnown === -1) return "Prévision de précipitation indisponible";
+
+  // Les graduations sans donnée ne doivent pas être comptées comme "sec".
+  if (firstKnown > 0) {
+    const startMin = Math.round(firstKnown * perTick);
+    const wetIdx = vals.findIndex((v) => v !== null && v > threshold);
+    if (wetIdx !== -1) {
+      return `Prévision à partir de +${startMin} min, pluie à +${Math.round(
+        wetIdx * perTick
+      )} min`;
+    }
+    return `Prévision à partir de +${startMin} min`;
+  }
 
   let dryStreak = 0;
   let anyWet = false;
+  let sawUnknown = false;
   for (const v of vals) {
-    const wet = v !== null && v > threshold;
-    if (wet) {
+    if (v === null) {
+      sawUnknown = true;
+      break;
+    }
+    if (v > threshold) {
       anyWet = true;
       break;
     }
     dryStreak++;
   }
 
-  const perTick = durationMin / ticks;
+  // Données absentes en cours de fenêtre : on ne peut annoncer que la durée
+  // sèche réellement connue, jamais "au moins X min".
+  if (sawUnknown) {
+    return `Pas de précipitations pendant ${Math.round(
+      dryStreak * perTick
+    )} min`;
+  }
+
   if (!anyWet) {
     if (dryStreak >= ticks) {
       return `Pas de précipitations pendant au moins ${durationMin} min`;
@@ -256,7 +310,7 @@ function forecastHeadline(vals, durationMin, ticks, fc) {
 
 function intensityScale(fc, vals) {
   const isProb = /prob|chance|percent/i.test(fc.valueKey || "");
-  const known = vals.filter((v) => v !== null);
+  const known = (vals || []).filter((v) => v !== null);
   const threshold = isProb ? 10 : 0.1;
   const maxVal = known.length ? Math.max(...known) : 0;
   const scaleMax = isProb ? 100 : Math.max(maxVal, threshold, 1);
@@ -332,44 +386,108 @@ function formatTime(iso) {
 /* -------------------------------------------------------------------------- */
 
 class MeteoDialCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+
   setConfig(config) {
-    if (!config || (!config.entity && !config.entities)) {
-      throw new Error("Définissez 'entity' ou 'entities' (1 ou 2 entités).");
+    if (!config) {
+      throw new Error("Configuration manquante.");
     }
-    const raw = config.entities ? config.entities : [config.entity];
+    const raw = Array.isArray(config.entities)
+      ? config.entities
+      : config.entity
+      ? [config.entity]
+      : [];
+    if (!raw.length) {
+      throw new Error("Définissez au moins une entité (entities ou entity).");
+    }
+    if (raw.length > 2) {
+      console.warn(
+        "content-card-pluie-double : 2 entités maximum, les suivantes sont ignorées."
+      );
+    }
+    const items = raw
+      .slice(0, 2)
+      .map((e) => (typeof e === "string" ? { entity: e } : e))
+      .filter((e) => e && e.entity);
+    if (!items.length) {
+      throw new Error("Définissez au moins une entité valide.");
+    }
     this._config = {
       ...config,
-      ticks: Number(config.ticks) || TICKS_DEFAULT,
-      duration_min: Number(config.duration_min) || DURATION_DEFAULT,
-      tick_length: Number(config.tick_length) || TICK_LENGTH_DEFAULT,
-      items: raw.map((e) => (typeof e === "string" ? { entity: e } : e)),
+      ticks: Math.max(1, Math.floor(Number(config.ticks) || TICKS_DEFAULT)),
+      duration_min: Math.max(1, Number(config.duration_min) || DURATION_DEFAULT),
+      tick_length: Math.max(8, Number(config.tick_length) || TICK_LENGTH_DEFAULT),
+      items,
     };
+    this._signature = this._hass ? this._stateSignature(this._hass) : null;
+    if (this._hass) this._render();
   }
 
   set hass(hass) {
     this._hass = hass;
-    this._render();
+    if (!this._config) return;
+    const signature = this._stateSignature(hass);
+    if (signature !== this._signature) {
+      this._signature = signature;
+      this._render();
+    }
+  }
+
+  /** Empreinte des entités utilisées : évite de reconstruire la carte à chaque
+   *  mise à jour d'une entité sans rapport. */
+  _stateSignature(hass) {
+    const ids = new Set();
+    for (const item of this._config.items) {
+      ids.add(item.entity);
+      if (item.temperature) ids.add(item.temperature);
+      if (item.feels_like) ids.add(item.feels_like);
+      if (item.condition) ids.add(item.condition);
+    }
+    if (this._config.center_entity) ids.add(this._config.center_entity);
+    return [...ids]
+      .map((id) => {
+        const s = hass.states[id];
+        return s ? `${id}:${s.last_updated}:${s.state}` : `${id}:missing`;
+      })
+      .join("|");
   }
 
   connectedCallback() {
-    if (this._hass && !this.innerHTML) this._render();
+    if (this._hass && this._config && !this.shadowRoot.innerHTML) this._render();
     if (!this._boundClick) {
       this._boundClick = (ev) => {
-        const target = ev.target.closest("[data-entity]");
+        const target = ev.target.closest
+          ? ev.target.closest("[data-entity]")
+          : null;
         if (!target) return;
         const entityId = target.dataset.entity;
         const item = this._config.items.find((i) => i.entity === entityId);
         const action = (item && item.tap_action) || "more-info";
         if (action === "none") return;
         this.dispatchEvent(
-          new CustomEvent("ll-more-info", {
+          new CustomEvent("hass-more-info", {
             detail: { entityId },
             bubbles: true,
             composed: true,
           })
         );
       };
-      this.addEventListener("click", this._boundClick);
+      this.shadowRoot.addEventListener("click", this._boundClick);
+    }
+    if (!this._timer) {
+      this._timer = window.setInterval(() => {
+        if (this._hass && this._config) this._render();
+      }, 60000);
+    }
+  }
+
+  disconnectedCallback() {
+    if (this._timer) {
+      clearInterval(this._timer);
+      this._timer = null;
     }
   }
 
@@ -419,11 +537,14 @@ class MeteoDialCard extends HTMLElement {
     let html = "";
     for (let i = 0; i < cfg.ticks; i++) {
       const v = vals ? vals[i] : null;
-      const dry = v === null || v <= threshold;
-      const fill = dry
-        ? "var(--dt-empty)"
-        : rainColor((v - threshold) / (scaleMax - threshold));
-      html += `<rect class="${dry ? "dry" : "wet"}"
+      const unknown = v === null;
+      const dry = !unknown && v <= threshold;
+      const className = unknown ? "unknown" : dry ? "dry" : "wet";
+      const fill =
+        unknown || dry
+          ? "var(--dt-empty)"
+          : rainColor((v - threshold) / (scaleMax - threshold));
+      html += `<rect class="${className}"
         x="${x}" y="${ring.y}" width="${ring.width}" height="${ring.h}" rx="${
         ring.width / 2
       }"
@@ -470,8 +591,12 @@ class MeteoDialCard extends HTMLElement {
       let vals = null;
       let headline = "Prévision de précipitation indisponible";
       if (fc) {
-        vals = tickValues(fc, Date.now(), cfg.duration_min, cfg.ticks);
-        headline = forecastHeadline(vals, cfg.duration_min, cfg.ticks, fc);
+        if (fc.coarse) {
+          headline = "Prévision trop peu détaillée (minute/heure requise)";
+        } else {
+          vals = tickValues(fc, Date.now(), cfg.duration_min, cfg.ticks);
+          headline = forecastHeadline(vals, cfg.duration_min, cfg.ticks, fc);
+        }
       }
       return {
         item,
@@ -574,12 +699,14 @@ class MeteoDialCard extends HTMLElement {
   }
 
   _render() {
-    if (!this._config || !this._hass) return;
-    this.innerHTML = `
+    if (!this._config || !this._hass || !this.shadowRoot) return;
+    this.shadowRoot.innerHTML = `
       <style>
-        content-card-pluie-double { display: block; }
+        :host { display: block; }
+        ha-card { display: block; }
         .card {
           --dt-empty: var(--secondary-text-color, #cfd8dc);
+          padding: 12px 12px 4px;
           display: flex;
           flex-wrap: wrap;
           gap: 8px 24px;
@@ -681,6 +808,9 @@ class MeteoDialCard extends HTMLElement {
         .ring svg rect.dry {
           opacity: var(--dt-tick-dry-opacity, 0.4);
         }
+        .ring svg rect.unknown {
+          opacity: var(--dt-tick-unknown-opacity, 0.15);
+        }
         .center {
           position: absolute;
           display: flex;
@@ -696,6 +826,9 @@ class MeteoDialCard extends HTMLElement {
           gap: 8px;
         }
         .main ha-icon {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
           color: var(--state-icon-color, var(--primary-text-color));
         }
         .temp {
@@ -725,9 +858,11 @@ class MeteoDialCard extends HTMLElement {
           .dial { min-width: 220px; }
         }
       </style>
-      <div class="card">
-        ${this._renderCircle()}
-      </div>`;
+      <ha-card>
+        <div class="card">
+          ${this._renderCircle()}
+        </div>
+      </ha-card>`;
   }
 }
 
@@ -755,6 +890,11 @@ function cfgSetPath(obj, path, value) {
 }
 
 class MeteoDialCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+
   setConfig(config) {
     const c = { ...(config || {}) };
     let items = Array.isArray(c.entities) ? c.entities : [];
@@ -782,13 +922,15 @@ class MeteoDialCardEditor extends HTMLElement {
   }
 
   _render() {
+    if (!this._config || !this.shadowRoot) return;
     const c = this._config;
     const e0 = c.entities[0] || {};
     const e1 = c.entities[1] || {};
     const has2 = c.entities.length > 1;
 
-    this.innerHTML = `
+    this.shadowRoot.innerHTML = `
       <style>
+        :host { display: block; }
         .editor { display: flex; flex-direction: column; gap: 10px; }
         .section {
           font-weight: 700;
@@ -888,7 +1030,7 @@ class MeteoDialCardEditor extends HTMLElement {
   }
 
   _wire() {
-    const chk = this.querySelector('[data-toggle="ring2"]');
+    const chk = this.shadowRoot.querySelector('[data-toggle="ring2"]');
     if (chk) {
       chk.addEventListener("change", () => {
         if (chk.checked) {
@@ -903,7 +1045,7 @@ class MeteoDialCardEditor extends HTMLElement {
       });
     }
 
-    this.querySelectorAll("[data-path]").forEach((el) => {
+    this.shadowRoot.querySelectorAll("[data-path]").forEach((el) => {
       const isPicker = el.tagName === "HA-ENTITY-PICKER";
       const ev = isPicker ? "value-changed" : "input";
       el.addEventListener(ev, (e) => {
@@ -923,7 +1065,8 @@ class MeteoDialCardEditor extends HTMLElement {
 
   /** Transmet hass/valeur aux pickers (uniquement après upgrade des custom elements). */
   _syncPickers() {
-    this.querySelectorAll("ha-entity-picker").forEach((p) => {
+    if (!this._config || !this.shadowRoot) return;
+    this.shadowRoot.querySelectorAll("ha-entity-picker").forEach((p) => {
       const path = p.dataset.path;
       const parts = path.split(".");
       let val;
@@ -933,7 +1076,7 @@ class MeteoDialCardEditor extends HTMLElement {
         val = undefined;
       }
       const apply = () => {
-        if (!this.contains(p)) return;
+        if (!this.shadowRoot.contains(p)) return;
         if (this._hass) p.hass = this._hass;
         p.value = val || null;
       };

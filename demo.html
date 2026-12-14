@@ -37,6 +37,7 @@
     color: #212121;
     margin-bottom: 8px;
   }
+  .ha-card.card-host { padding: 0; }
   #yaml {
     margin: 0;
     padding: 10px 12px;
@@ -51,7 +52,7 @@
 </head>
 <body>
 
-<div class="ha-card"><div id="card"></div></div>
+<div class="ha-card card-host"><div id="card"></div></div>
 <div class="caption">Démo avec données simulées — même fichier <code>content-card-pluie-double.js</code> que dans Home Assistant</div>
 
 <div class="ha-card" style="margin-top:24px">
@@ -97,6 +98,8 @@
     render() {
       const v = this.getAttribute("icon");
       const size = getComputedStyle(this).getPropertyValue("--mdc-icon-size").trim() || "48px";
+      this.style.width = size;
+      this.style.height = size;
       this.innerHTML = `<svg viewBox="0 0 24 24" style="width:${size};height:${size};display:block">
         ${ICONS[v] || CLOUD}</svg>`;
     }
