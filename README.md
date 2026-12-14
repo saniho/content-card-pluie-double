@@ -20,6 +20,7 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
 - 🌡️ **Centre unique** : icône météo, température, ressenti
 - 🏷️ **Légende** : nom de la station, température, prévision, pastille
   indiquant l'anneau concerné (masquable)
+- 🕒 **Horaires** à 1/4, 1/2 et 3/4 du cadran (désactivable)
 - ⏱️ Marqueur **EN COURS** à 12 h (= maintenant) et heure de mise à jour
 - 🖱️ Clic sur une ligne de légende ou sur le cercle → popup *more-info*
 - 🎛️ **Éditeur visuel** dans Lovelace (aucun YAML obligatoire)
@@ -60,6 +61,7 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
 - une case **Afficher un 2ᵉ anneau (intérieur)** + ses champs
 - l'entité du **centre** (défaut : anneau extérieur)
 - les **réglages** : durée, graduations, longueur des traits
+- **afficher les horaires** autour du cercle
 - **masquer les titres** au-dessus du cercle
 - la **version** du composant en bas du formulaire
 
@@ -78,6 +80,7 @@ center_entity: sensor.apimeteomarine_brest  # optionnel
 duration_min: 60
 ticks: 60
 tick_length: 14
+show_time_labels: true   # horaires à 1/4, 1/2 et 3/4 du cadran
 hide_titles: false   # true = masque la légende au-dessus du cercle
 ```
 
@@ -99,6 +102,12 @@ hide_titles: false   # true = masque la légende au-dessus du cercle
 | `ticks` | global | `60` | Nombre de graduations par anneau |
 | `tick_length` | global | `14` | Longueur des traits (unités SVG, 8 à 30) |
 | `hide_titles` | global | `false` | Masque les lignes de légende (nom, température, prévision) au-dessus du cercle |
+| `show_time_labels` | global | `true` | Affiche l'heure à 1/4, 1/2 et 3/4 du cadran (heures absolues, mises à jour chaque minute) |
+
+Les horaires sont les heures réelles correspondant à **25 %, 50 % et 75 %** de la
+durée couverte par l'anneau. Par exemple, avec `duration_min: 60` à 21:25 :
+21:40 à droite, 21:55 en bas et 22:10 à gauche. Ils se décalent automatiquement
+quand la carte se rafraîchit.
 
 ## Prévisions supportées
 
@@ -134,7 +143,7 @@ généré en direct.
 
 ## Versions
 
-La version courante est **1.0.0**. Elle suit le
+La version courante est **1.1.0**. Elle suit le
 [versionnage sémantique](https://semver.org/lang/fr/) :
 
 - correctif → `1.0.1`
@@ -148,9 +157,9 @@ La version courante est **1.0.0**. Elle suit le
 3. créer le tag et la release GitHub `vX.Y.Z` :
 
    ```bash
-   git tag v1.0.0
+   git tag v1.1.0
    git push origin main --tags
-   gh release create v1.0.0 --title "v1.0.0" --notes "Nouveautés…"
+   gh release create v1.1.0 --title "v1.1.0" --notes "Nouveautés…"
    ```
 
 Le Marketplace et HACS utilisent le **tag de release** comme version installée :

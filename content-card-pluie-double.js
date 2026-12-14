@@ -20,6 +20,7 @@
  *   tick_length: 14         # longueur des traits en unités SVG (défaut 14,
  *                           # 8 minimum ; chaque anneau intérieur -3)
  *   hide_titles: false      # masque les lignes de légende au-dessus du cercle
+ *   show_time_labels: true  # horaires à 1/4, 1/2 et 3/4 du cadran
  *   center_entity: sensor.apimeteomarine_brest   # optionnel
  *   entities:
  *     - entity: sensor.apimeteomarine_brest      # anneau extérieur
@@ -41,7 +42,7 @@
  * --------------------------------------------------------------------------- */
 
 /** Version du composant (semver), à incrémenter à chaque release. */
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -387,6 +388,15 @@ function formatTime(iso) {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+/** Heure compacte (24 h) pour les repères autour du cadran. */
+function formatClock(d) {
+  return d.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+
 /* -------------------------------------------------------------------------- */
 
 class MeteoDialCard extends HTMLElement {
@@ -430,6 +440,8 @@ class MeteoDialCard extends HTMLElement {
         Math.max(8, Number(config.tick_length) || TICK_LENGTH_DEFAULT)
       ),
       hide_titles: config.hide_titles === true || config.hide_titles === "true",
+      show_time_labels:
+        config.show_time_labels !== false && config.show_time_labels !== "false",
       items,
     };
     this._signature = this._hass ? this._stateSignature(this._hass) : null;
@@ -582,6 +594,7 @@ class MeteoDialCard extends HTMLElement {
     const hass = this._hass;
     const cfg = this._config;
     const items = cfg.items;
+    const now = Date.now();
     const centerItem =
       items.find((i) => i.entity === cfg.center_entity) || items[0];
     const rings = this._rings(items.length);
@@ -604,7 +617,7 @@ class MeteoDialCard extends HTMLElement {
         if (fc.coarse) {
           headline = "Prévision trop peu détaillée (minute/heure requise)";
         } else {
-          vals = tickValues(fc, Date.now(), cfg.duration_min, cfg.ticks);
+          vals = tickValues(fc, now, cfg.duration_min, cfg.ticks);
           headline = forecastHeadline(vals, cfg.duration_min, cfg.ticks, fc);
         }
       }
@@ -667,8 +680,24 @@ class MeteoDialCard extends HTMLElement {
         : "";
 
     const lastRIn = rings[rings.length - 1].rIn;
-    const insetPct = Math.max(8, (105 - lastRIn) / 2);
+    // Le SVG est réduit de 9 % de chaque côté pour laisser la place aux
+    // horaires ; le centre doit suivre la même échelle.
+    const svgInset = 9;
+    const insetPct = Math.max(
+      6,
+      50 - ((lastRIn - 5) / 100) * (50 - svgInset)
+    );
     const centerPct = 100 - 2 * insetPct;
+    const timeLabels = cfg.show_time_labels
+      ? [0.25, 0.5, 0.75]
+          .map((f, i) => {
+            const t = new Date(now + f * cfg.duration_min * 60000);
+            return `<span class="t-label q${i + 1}" aria-hidden="true">${formatClock(
+              t
+            )}</span>`;
+          })
+          .join("")
+      : "";
     // Taille du centre calculée pour que icône + température + espacement
     // tiennent dans la largeur disponible, y compris avec « -12°C » (la ligne
     // déborderait sinon sur l'anneau intérieur).
@@ -691,12 +720,13 @@ class MeteoDialCard extends HTMLElement {
     return `
       <div class="dial">
         ${legendHtml ? `<div class="legend">${legendHtml}</div>` : ""}
-        <div class="now">
-          <span>EN COURS</span>
-          <i class="now-line"></i>
-        </div>
         <div class="ring" data-entity="${centerItem.entity}">
           <svg viewBox="0 0 200 200" aria-hidden="true">${ticksHtml}</svg>
+          ${timeLabels}
+          <div class="now">
+            <span>EN COURS</span>
+            <i class="now-line"></i>
+          </div>
           <div class="center" style="inset: ${insetPct}%; --dt-temp-size: ${tempCqw}cqw; --dt-sub-size: ${subCqw}cqw">
             <div class="main">
               <ha-icon icon="${icon}"
@@ -797,28 +827,34 @@ class MeteoDialCard extends HTMLElement {
           padding-left: 23px;
         }
         .now {
+          position: absolute;
+          top: 0;
+          left: 50%;
+          transform: translateX(-50%);
           display: flex;
           flex-direction: column;
           align-items: center;
           color: var(--primary-text-color);
-          margin-bottom: 4px;
+          pointer-events: none;
+          z-index: 1;
         }
         .now span {
           font-size: 0.8rem;
           font-weight: 700;
           letter-spacing: 0.06em;
+          line-height: 1;
         }
         .now-line {
           display: block;
           width: 2px;
-          height: 10px;
+          height: max(4px, calc(9cqw - 15px));
           background: var(--primary-text-color);
-          margin-top: 3px;
+          margin-top: 2px;
         }
         .ring {
           position: relative;
           width: 100%;
-          max-width: 300px;
+          max-width: 360px;
           aspect-ratio: 1 / 1;
           margin: 0 auto;
           container-type: inline-size;
@@ -826,9 +862,9 @@ class MeteoDialCard extends HTMLElement {
         }
         .ring svg {
           position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
+          inset: 9%;
+          width: 82%;
+          height: 82%;
         }
         .ring svg rect {
           opacity: var(--dt-tick-opacity, 0.9);
@@ -838,6 +874,28 @@ class MeteoDialCard extends HTMLElement {
         }
         .ring svg rect.unknown {
           opacity: var(--dt-tick-unknown-opacity, 0.15);
+        }
+        .t-label {
+          position: absolute;
+          transform: translate(-50%, -50%);
+          font-size: 0.62rem;
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          color: var(--secondary-text-color);
+          white-space: nowrap;
+          pointer-events: none;
+        }
+        .t-label.q1 {
+          left: 95.5%;
+          top: 50%;
+        }
+        .t-label.q2 {
+          left: 50%;
+          top: 95.5%;
+        }
+        .t-label.q3 {
+          left: 4.5%;
+          top: 50%;
         }
         .center {
           position: absolute;
@@ -1060,6 +1118,14 @@ class MeteoDialCardEditor extends HTMLElement {
 
         <div class="section">Affichage</div>
         <label class="check">
+          <input type="checkbox" data-toggle="show_time_labels" ${
+            c.show_time_labels !== false && c.show_time_labels !== "false"
+              ? "checked"
+              : ""
+          }>
+          Afficher les horaires autour du cercle
+        </label>
+        <label class="check">
           <input type="checkbox" data-toggle="hide_titles" ${
             c.hide_titles ? "checked" : ""
           }>
@@ -1096,6 +1162,17 @@ class MeteoDialCardEditor extends HTMLElement {
       hideTitles.addEventListener("change", () => {
         if (hideTitles.checked) this._config.hide_titles = true;
         else delete this._config.hide_titles;
+        this._emit();
+      });
+    }
+
+    const timeLabels = this.shadowRoot.querySelector(
+      '[data-toggle="show_time_labels"]'
+    );
+    if (timeLabels) {
+      timeLabels.addEventListener("change", () => {
+        if (timeLabels.checked) delete this._config.show_time_labels;
+        else this._config.show_time_labels = false;
         this._emit();
       });
     }
