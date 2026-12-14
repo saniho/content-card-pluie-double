@@ -1,0 +1,119 @@
+# 🌧️ Pluie Double — Content Card pour Home Assistant
+
+Carte Lovelace **custom en JavaScript pur** (aucune dépendance), inspirée de
+l'écran « Pas de précipitations pendant au moins 60 min » : un anneau de
+graduations (une par minute) colorées selon l'intensité des précipitations
+prévues, avec icône météo et température au centre.
+
+Avec **deux sensors météo**, les deux séries s'affichent en **anneaux
+concentriques** dans un seul cercle : l'anneau extérieur pour la 1re entité,
+l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
+
+![Capture d'écran](screenshot.png)
+
+## Fonctionnalités
+
+- ⭕ **1 ou 2 anneaux concentriques** (extérieur / intérieur) dans un seul cercle
+- 🌦️ **Titre dynamique** : « Pas de précipitations pendant au moins 60 min »,
+  « Pas de précipitations pendant 40 min » ou « Précipitations en cours »
+- 🎨 **Couleur d'intensité** : gris (sec) → bleu clair → bleu foncé (pluie)
+- 🌡️ **Centre unique** : icône météo, température, ressenti
+- 🏷️ **Légende** : nom de la station, température, prévision, pastille
+  indiquant l'anneau concerné
+- ⏱️ Marqueur **EN COURS** à 12 h (= maintenant) et heure de mise à jour
+- 🖱️ Clic sur une ligne de légende ou sur le cercle → popup *more-info*
+- 🎛️ **Éditeur visuel** dans Lovelace (aucun YAML obligatoire)
+- 🌓 Compatible thème clair / sombre (variables de thème HA)
+
+## Installation
+
+### Option A — HACS (recommandé)
+
+1. HACS → menu **⋮** → **Dépôts personnalisés**
+2. Entrez `https://github.com/saniho/content-card-pluie-double`,
+   catégorie **Lovelace** → **Ajouter**
+3. Recherchez **Pluie Double** → **Télécharger** → redémarrez Lovelace
+
+### Option B — Manuel
+
+1. Copiez `content-card-pluie-double.js` dans `config/www/`
+2. Lovelace → menu **⋮** → **Ressources** → **Ajouter une ressource** :
+   - URL : `/local/content-card-pluie-double.js`
+   - Type : **JavaScript Module**
+3. Rechargez la page
+
+## Configuration
+
+### Éditeur visuel
+
+**Ajouter une carte** → recherchez **Pluie Double** → le formulaire propose :
+
+- l'entité de l'**anneau extérieur** + son nom affiché
+- une case **Afficher un 2ᵉ anneau (intérieur)** + ses champs
+- l'entité du **centre** (défaut : anneau extérieur)
+- les **réglages** : durée, graduations, longueur des traits
+
+### YAML
+
+```yaml
+type: custom:content-card-pluie-double
+entities:
+  - entity: sensor.apimeteomarine_brest     # anneau extérieur
+    name: Brest
+    temperature: sensor.brest_temperature   # optionnel
+    feels_like: sensor.brest_feels_like     # optionnel
+  - entity: sensor.apimeteomarine_dunkerque # anneau intérieur
+    name: Dunkerque
+center_entity: sensor.apimeteomarine_brest  # optionnel
+duration_min: 60
+ticks: 60
+tick_length: 14
+```
+
+## Options
+
+| Option | Niveau | Défaut | Description |
+| --- | --- | --- | --- |
+| `entities` | global | — | Liste de 1 à 2 entités (objet ou `entity_id` simple) |
+| `entities[].name` | entité | `friendly_name` | Nom affiché dans la légende |
+| `entities[].temperature` | entité | état de l'entité | Entité dédiée pour la température |
+| `entities[].feels_like` | entité | attribut de l'entité | Entité dédiée pour le ressenti |
+| `entities[].condition` | entité | attribut `condition` | Entité donnant la condition météo (icône) |
+| `entities[].icon` | entité | auto | Icône MDI forcée (ex. `mdi:weather-sunny`) |
+| `entities[].forecast_attribute` | entité | auto | Nom exact de l'attribut de prévision |
+| `entities[].value_key` | entité | auto | Clé de la valeur (mm, probabilité…) |
+| `entities[].tap_action` | entité | `more-info` | `more-info` ou `none` |
+| `center_entity` | global | 1re entité | Entité du centre du cercle |
+| `duration_min` | global | `60` | Durée couverte par l'anneau (minutes) |
+| `ticks` | global | `60` | Nombre de graduations par anneau |
+| `tick_length` | global | `14` | Longueur des traits (unités SVG, min 8) |
+
+## Prévisions supportées
+
+La card lit le forecast dans les attributs de l'entité, recherchés dans cet
+ordre : `forecast`, `hourly_forecast`, `forecast_hourly`,
+`precipitation_forecast`, `next_hour`, `minutely` (ou un nom imposé avec
+`forecast_attribute`).
+
+Formes acceptées :
+
+- **temps** : `datetime`, `time`, `date`, `timestamp`, `hour` (ISO ou timestamp),
+  ou tableau de nombres brut (réparti sur la durée de l'anneau)
+- **valeur** : `precipitation`, `rain`, `precipitation_amount`, `value`, `mm`,
+  `precipitation_probability`, `probability`, `chance` (sinon toute clé
+  contenant `precip` ou `rain`)
+
+Les valeurs en **%** sont détectées automatiquement (seuil 10 %), sinon seuil
+0.1 (mm).
+
+## Démo locale
+
+Ouvrez `demo.html` dans un navigateur (données simulées, aucune installation
+requise) : la card y est affichée avec l'éditeur de configuration et le YAML
+généré en direct.
+
+## Crédits
+
+- Auteur : [saniho](https://github.com/saniho)
+- Inspiré de l'affichage « Pas de précipitations pendant 60 min »
+- Données météo : votre intégration Home Assistant (ex. apimeteomarine)
