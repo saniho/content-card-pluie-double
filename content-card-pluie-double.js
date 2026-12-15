@@ -21,6 +21,8 @@
  *                           # 8 minimum ; chaque anneau intérieur -3)
  *   hide_titles: false      # masque les lignes de légende au-dessus du cercle
  *   show_time_labels: true  # horaires à 1/4, 1/2 et 3/4 du cadran
+ *   show_trend: false       # affiche la tendance de température (↑↓)
+ *   trend_window_min: 10    # fenêtre de calcul de la tendance (minutes)
  *   center_entity: sensor.apimeteomarine_brest   # optionnel
  *   entities:
  *     - entity: sensor.apimeteomarine_brest      # anneau extérieur
@@ -42,7 +44,7 @@
  * --------------------------------------------------------------------------- */
 
 /** Version du composant (semver), à incrémenter à chaque release. */
-const CARD_VERSION = "1.1.3";
+const CARD_VERSION = "1.3.0";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -399,6 +401,7 @@ class MeteoDialCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this._tempHistory = [];
   }
 
   setConfig(config) {
@@ -436,6 +439,11 @@ class MeteoDialCard extends HTMLElement {
       hide_titles: config.hide_titles === true || config.hide_titles === "true",
       show_time_labels:
         config.show_time_labels !== false && config.show_time_labels !== "false",
+      show_trend: config.show_trend === true || config.show_trend === "true",
+      trend_window_min: Math.max(
+        1,
+        Math.min(60, Number(config.trend_window_min) || 10)
+      ),
       items,
     };
     this._signature = this._hass ? this._stateSignature(this._hass) : null;
@@ -469,6 +477,31 @@ class MeteoDialCard extends HTMLElement {
         return s ? `${id}:${s.last_updated}:${s.state}` : `${id}:missing`;
       })
       .join("|");
+  }
+
+  /** Enregistre une lecture de température dans l'historique. */
+  _recordTemp(value) {
+    if (value === null || !Number.isFinite(value)) return;
+    const now = Date.now();
+    this._tempHistory.push({ v: value, t: now });
+    // Garder seulement les lectures des 60 dernières minutes.
+    const cutoff = now - 60 * 60000;
+    this._tempHistory = this._tempHistory.filter((e) => e.t >= cutoff);
+  }
+
+  /** Calcule la tendance de température : "up", "down" ou "stable". */
+  _calcTrend(currentValue) {
+    if (currentValue === null || !Number.isFinite(currentValue)) return null;
+    this._recordTemp(currentValue);
+    const windowMs = (this._config.trend_window_min || 10) * 60000;
+    const now = Date.now();
+    const past = this._tempHistory.find((e) => e.t <= now - windowMs);
+    if (!past) return null;
+    const diff = currentValue - past.v;
+    // Seuil de 0.5°C pour considérer un changement significatif.
+    if (diff > 0.5) return "up";
+    if (diff < -0.5) return "down";
+    return "stable";
   }
 
   connectedCallback() {
@@ -559,18 +592,35 @@ class MeteoDialCard extends HTMLElement {
     const { threshold, scaleMax } = intensityScale(fc, vals);
     const angleStep = 360 / cfg.ticks;
     const x = 100 - ring.width / 2;
+    // Longueur minimale d'un tick (sec/inconnu) rapportée à la hauteur de l'anneau.
+    const MIN_FACTOR = 0.45;
+    // Bord intérieur de l'anneau : les ticks grandissent vers l'extérieur.
+    const innerEdge = ring.y + ring.h;
     let html = "";
     for (let i = 0; i < cfg.ticks; i++) {
       const v = vals ? vals[i] : null;
       const unknown = v === null;
       const dry = !unknown && v <= threshold;
       const className = unknown ? "unknown" : dry ? "dry" : "wet";
+      // Longueur proportionnelle à l'intensité : sec = MIN_FACTOR, pluie max = 1.
+      let factor;
+      if (unknown || dry) {
+        factor = MIN_FACTOR;
+      } else {
+        const intensity = Math.min(
+          1,
+          Math.max(0, (v - threshold) / (scaleMax - threshold))
+        );
+        factor = MIN_FACTOR + intensity * (1 - MIN_FACTOR);
+      }
+      const h = Math.max(3, Math.round(ring.h * factor));
+      const y = Math.max(0, innerEdge - h); // ancrage bord intérieur, croissance vers l'extérieur
       const fill =
         unknown || dry
           ? "var(--dt-empty)"
           : rainColor((v - threshold) / (scaleMax - threshold));
       html += `<rect class="${className}"
-        x="${x}" y="${ring.y}" width="${ring.width}" height="${ring.h}" rx="${
+        x="${x}" y="${y}" width="${ring.width}" height="${h}" rx="${
         ring.width / 2
       }"
         transform="rotate(${(i * angleStep).toFixed(2)} 100 100)"
@@ -717,6 +767,15 @@ class MeteoDialCard extends HTMLElement {
     const iconCqw = (tempSize * 0.9).toFixed(1);
     const subCqw = (tempSize * 0.32).toFixed(1);
 
+    // Tendance de température (optionnelle).
+    const trend =
+      cfg.show_trend && temp ? this._calcTrend(temp.value) : null;
+    const trendHtml = trend
+      ? `<span class="trend trend-${trend}">${
+          trend === "up" ? "↑" : trend === "down" ? "↓" : "→"
+        }</span>`
+      : "";
+
     return `
       <div class="dial">
         ${legendHtml ? `<div class="legend">${legendHtml}</div>` : ""}
@@ -735,7 +794,7 @@ class MeteoDialCard extends HTMLElement {
                 style="--mdc-icon-size: ${iconCqw}cqw"></ha-icon>
               ${
                 temp
-                  ? `<div class="temp">${Math.round(temp.value)}°<span>${
+                  ? `<div class="temp">${Math.round(temp.value)}°${trendHtml}<span>${
                       temp.unit
                     }</span></div>`
                   : `<div class="temp">–</div>`
@@ -927,6 +986,15 @@ class MeteoDialCard extends HTMLElement {
           font-weight: 600;
           vertical-align: super;
         }
+        .trend {
+          font-size: .55em;
+          font-weight: 700;
+          margin-left: 2px;
+          vertical-align: super;
+        }
+        .trend-up { color: #ff7043; }
+        .trend-down { color: #42a5f5; }
+        .trend-stable { color: var(--secondary-text-color); }
         .subtitle {
           font-size: 1rem;
           font-size: var(--dt-sub-size, 7cqw);
@@ -1124,6 +1192,12 @@ class MeteoDialCardEditor extends HTMLElement {
           }>
           Masquer les titres au-dessus du cercle
         </label>
+        <label class="check">
+          <input type="checkbox" data-toggle="show_trend" ${
+            c.show_trend === true || c.show_trend === "true" ? "checked" : ""
+          }>
+          Afficher la tendance de température (↑↓)
+        </label>
 
         <div class="version">Pluie Double v${CARD_VERSION}</div>
       </div>`;
@@ -1166,6 +1240,17 @@ class MeteoDialCardEditor extends HTMLElement {
       timeLabels.addEventListener("change", () => {
         if (timeLabels.checked) delete this._config.show_time_labels;
         else this._config.show_time_labels = false;
+        this._emit();
+      });
+    }
+
+    const showTrend = this.shadowRoot.querySelector(
+      '[data-toggle="show_trend"]'
+    );
+    if (showTrend) {
+      showTrend.addEventListener("change", () => {
+        if (showTrend.checked) this._config.show_trend = true;
+        else delete this._config.show_trend;
         this._emit();
       });
     }
