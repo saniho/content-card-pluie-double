@@ -204,7 +204,17 @@
       { entity: "sensor.apimeteomarine_brest", name: "Brest" },
       { entity: "sensor.apimeteomarine_dunkerque", name: "Dunkerque" },
     ],
+    show_trend: true,
+    trend_window_min: 10,
   });
+  // Simuler un historique de température pour que la tendance soit visible
+  // immédiatement (dans HA, la carte accumulate les lectures naturellement).
+  el._tempHistory = [
+    { v: 12.5, t: now - 15 * M },
+    { v: 13.0, t: now - 10 * M },
+    { v: 13.5, t: now - 5 * M },
+    { v: 14.2, t: now },
+  ];
   el.hass = hass;
   document.getElementById("card").appendChild(el);
 
