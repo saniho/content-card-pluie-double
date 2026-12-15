@@ -42,7 +42,7 @@
  * --------------------------------------------------------------------------- */
 
 /** Version du composant (semver), à incrémenter à chaque release. */
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "1.1.1";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -385,7 +385,7 @@ function getFeelsLike(item, hass) {
 function formatTime(iso) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return formatClock(d);
 }
 
 /** Heure compacte (24 h) pour les repères autour du cadran. */
@@ -724,7 +724,9 @@ class MeteoDialCard extends HTMLElement {
           <svg viewBox="0 0 200 200" aria-hidden="true">${ticksHtml}</svg>
           ${timeLabels}
           <div class="now">
-            <span>EN COURS</span>
+            <span>${
+              cfg.show_time_labels ? formatClock(new Date(now)) : "EN COURS"
+            }</span>
             <i class="now-line"></i>
           </div>
           <div class="center" style="inset: ${insetPct}%; --dt-temp-size: ${tempCqw}cqw; --dt-sub-size: ${subCqw}cqw">
@@ -841,7 +843,8 @@ class MeteoDialCard extends HTMLElement {
         .now span {
           font-size: 0.8rem;
           font-weight: 700;
-          letter-spacing: 0.06em;
+          letter-spacing: 0.02em;
+          font-variant-numeric: tabular-nums;
           line-height: 1;
         }
         .now-line {
