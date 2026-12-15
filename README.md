@@ -17,7 +17,9 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
 - 🌦️ **Titre dynamique** : « Pas de précipitations pendant au moins 60 min »,
   « Pas de précipitations pendant 40 min » ou « Précipitations en cours »
 - 🎨 **Couleur d'intensité** : gris (sec) → bleu clair → bleu foncé (pluie)
+- 📏 **Longueur variable** : les graduations grandissent vers l'extérieur selon l'intensité (sec = court, pluie forte = pleine longueur)
 - 🌡️ **Centre unique** : icône météo, température, ressenti
+- 📈 **Tendance température** : flèche ↑ (montée) / ↓ (descente) / → (stable) à côté de la température (optionnelle)
 - 🏷️ **Légende** : nom de la station, température, prévision, pastille
   indiquant l'anneau concerné (masquable)
 - 🕒 **Horaires** : heure actuelle à 12 h, puis 1/4, 1/2 et 3/4 du cadran,
@@ -83,6 +85,8 @@ ticks: 60
 tick_length: 14
 show_time_labels: true   # horaires à 1/4, 1/2 et 3/4 du cadran
 hide_titles: false   # true = masque la légende au-dessus du cercle
+show_trend: true     # affiche la tendance de température (↑↓)
+trend_window_min: 10 # fenêtre de calcul de la tendance (minutes)
 ```
 
 ## Options
@@ -104,6 +108,8 @@ hide_titles: false   # true = masque la légende au-dessus du cercle
 | `tick_length` | global | `14` | Longueur des traits (unités SVG, 8 à 30) |
 | `hide_titles` | global | `false` | Masque les lignes de légende (nom, température, prévision) au-dessus du cercle |
 | `show_time_labels` | global | `true` | Affiche l'heure actuelle à 12 h puis l'heure à 1/4, 1/2 et 3/4 du cadran (heures absolues, recalculées au changement de minute) |
+| `show_trend` | global | `false` | Affiche la tendance de température (↑ montée / ↓ descente / → stable) à côté de la température dans le centre |
+| `trend_window_min` | global | `10` | Fenêtre de calcul de la tendance en minutes (1 à 60) |
 
 L'**heure actuelle** est affichée en haut, au-dessus du trait qui marque
 « maintenant ». Les autres horaires correspondent à **25 %, 50 % et 75 %** de la
@@ -148,7 +154,7 @@ généré en direct.
 
 ## Versions
 
-La version courante est **1.1.3**. Elle suit le
+La version courante est **1.3.0**. Elle suit le
 [versionnage sémantique](https://semver.org/lang/fr/) :
 
 - correctif → `1.0.1`
@@ -162,9 +168,9 @@ La version courante est **1.1.3**. Elle suit le
 3. créer le tag et la release GitHub `vX.Y.Z` :
 
    ```bash
-   git tag v1.1.3
+   git tag v1.3.0
    git push origin main --tags
-   gh release create v1.1.3 --title "v1.1.3" --notes "Nouveautés…"
+   gh release create v1.3.0 --title "v1.3.0" --notes "Nouveautés…"
    ```
 
 Le Marketplace et HACS utilisent le **tag de release** comme version installée :
