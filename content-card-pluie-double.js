@@ -42,7 +42,7 @@
  * --------------------------------------------------------------------------- */
 
 /** Version du composant (semver), à incrémenter à chaque release. */
-const CARD_VERSION = "1.1.2";
+const CARD_VERSION = "1.1.3";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -382,12 +382,6 @@ function getFeelsLike(item, hass) {
   return Number.isFinite(n) ? n : null;
 }
 
-function formatTime(iso) {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "";
-  return formatClock(d);
-}
-
 /** Heure compacte (24 h) pour les repères autour du cadran. */
 function formatClock(d) {
   return d.toLocaleTimeString([], {
@@ -679,9 +673,6 @@ class MeteoDialCard extends HTMLElement {
     const icon = centerState
       ? getConditionIcon(centerItem, centerState, hass)
       : "mdi:weather-cloudy";
-    const updated = centerState && centerState.last_updated
-      ? formatTime(centerState.last_updated)
-      : "";
     const status =
       centerState &&
       (centerState.state === "unavailable" || centerState.state === "unknown")
@@ -759,11 +750,6 @@ class MeteoDialCard extends HTMLElement {
             }
           </div>
         </div>
-        ${
-          updated
-            ? `<div class="updated">Mise à jour à partir de ${updated}</div>`
-            : ""
-        }
       </div>`;
   }
 
@@ -945,11 +931,6 @@ class MeteoDialCard extends HTMLElement {
           font-size: 1rem;
           font-size: var(--dt-sub-size, 7cqw);
           color: var(--primary-text-color);
-        }
-        .updated {
-          margin-top: 10px;
-          font-size: 0.85rem;
-          color: var(--secondary-text-color);
         }
         code { font-size: 0.8em; }
         @media (max-width: 420px) {

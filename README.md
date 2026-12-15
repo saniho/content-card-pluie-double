@@ -22,7 +22,7 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
   indiquant l'anneau concerné (masquable)
 - 🕒 **Horaires** : heure actuelle à 12 h, puis 1/4, 1/2 et 3/4 du cadran,
   recalés au changement de minute (désactivable)
-- ⏱️ Trait marquant **maintenant** à 12 h et heure de mise à jour
+- ⏱️ Trait marquant **maintenant** à 12 h
 - 🖱️ Clic sur une ligne de légende ou sur le cercle → popup *more-info*
 - 🎛️ **Éditeur visuel** dans Lovelace (aucun YAML obligatoire)
 - 🏷️ **Version** affichée dans l'éditeur et dans la console du navigateur
@@ -148,7 +148,7 @@ généré en direct.
 
 ## Versions
 
-La version courante est **1.1.2**. Elle suit le
+La version courante est **1.1.3**. Elle suit le
 [versionnage sémantique](https://semver.org/lang/fr/) :
 
 - correctif → `1.0.1`
@@ -162,9 +162,9 @@ La version courante est **1.1.2**. Elle suit le
 3. créer le tag et la release GitHub `vX.Y.Z` :
 
    ```bash
-   git tag v1.1.2
+   git tag v1.1.3
    git push origin main --tags
-   gh release create v1.1.2 --title "v1.1.2" --notes "Nouveautés…"
+   gh release create v1.1.3 --title "v1.1.3" --notes "Nouveautés…"
    ```
 
 Le Marketplace et HACS utilisent le **tag de release** comme version installée :
