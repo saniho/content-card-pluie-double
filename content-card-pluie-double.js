@@ -42,7 +42,7 @@
  * --------------------------------------------------------------------------- */
 
 /** Version du composant (semver), à incrémenter à chaque release. */
-const CARD_VERSION = "1.1.1";
+const CARD_VERSION = "1.1.2";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -499,17 +499,26 @@ class MeteoDialCard extends HTMLElement {
       };
       this.shadowRoot.addEventListener("click", this._boundClick);
     }
-    if (!this._timer) {
-      this._timer = window.setInterval(() => {
-        if (this._hass && this._config) this._render();
-      }, 60000);
-    }
+    if (!this._minuteTimer) this._scheduleMinuteUpdate();
+  }
+
+  /** Recalcule la carte au changement de minute (et non 60 s après le
+   *  chargement), pour que l'heure affichée soit toujours celle de l'horloge. */
+  _scheduleMinuteUpdate() {
+    if (this._minuteTimer) window.clearTimeout(this._minuteTimer);
+    const delay = 60000 - (Date.now() % 60000) + 100;
+    this._minuteTimer = window.setTimeout(() => {
+      this._minuteTimer = null;
+      if (!this.isConnected || !this._hass || !this._config) return;
+      this._render();
+      this._scheduleMinuteUpdate();
+    }, delay);
   }
 
   disconnectedCallback() {
-    if (this._timer) {
-      clearInterval(this._timer);
-      this._timer = null;
+    if (this._minuteTimer) {
+      window.clearTimeout(this._minuteTimer);
+      this._minuteTimer = null;
     }
   }
 
