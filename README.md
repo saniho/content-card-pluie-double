@@ -14,6 +14,9 @@ l'anneau intérieur pour la 2e, et une légende différenciée au-dessus.
 ## Fonctionnalités
 
 - ⭕ **1 ou 2 anneaux concentriques** (extérieur / intérieur) dans un seul cercle
+- 🌊 **Entités `weather.*` prises en charge** : la prévision est récupérée
+  automatiquement via `weather.get_forecasts` (Home Assistant ne la met plus
+  dans les attributs)
 - 🌦️ **Titre dynamique** : « Pas de précipitations pendant au moins 60 min »,
   « Pas de précipitations pendant 40 min » ou « Précipitations en cours »
 - 🎨 **Couleur d'intensité** : gris (sec) → bleu clair → bleu foncé (pluie)
@@ -122,6 +125,24 @@ masqués et le libellé **EN COURS** réapparaît en haut.
 
 ## Prévisions supportées
 
+### Entités `weather.*` (Météo France, apiMeteoInfo, Met.no…)
+
+Home Assistant ne publie **plus la prévision dans les attributs** d'une entité
+`weather.*` (depuis 2024.8) : elle n'est accessible que par le service
+`weather.get_forecasts`. La carte l'appelle elle-même, sans rien à configurer :
+
+- série demandée du plus fin au plus grossier : `hourly`, puis `twice_daily`,
+  puis `daily` (selon `supported_features` de l'entité) ;
+- réponse mise en cache **10 minutes**, puis rafraîchie automatiquement ;
+- nouvel essai au bout de **2 minutes** si le service échoue ;
+- pendant le premier chargement, la légende affiche
+  « Chargement de la prévision… » puis se met à jour toute seule.
+
+`forecast_attribute` posé sur une entité `weather.*` désactive cet appel : la
+carte se contente de l'attribut indiqué, comme pour un `sensor`.
+
+### Entités `sensor.*`
+
 La card lit le forecast dans les attributs de l'entité, recherchés du plus fin
 au plus grossier : `minutely`, `next_hour`, `hourly_forecast`,
 `forecast_hourly`, `precipitation_forecast`, `forecast` (ou un nom imposé avec
@@ -154,7 +175,7 @@ généré en direct.
 
 ## Versions
 
-La version courante est **1.3.0**. Elle suit le
+La version courante est **1.4.0**. Elle suit le
 [versionnage sémantique](https://semver.org/lang/fr/) :
 
 - correctif → `1.0.1`
@@ -168,9 +189,9 @@ La version courante est **1.3.0**. Elle suit le
 3. créer le tag et la release GitHub `vX.Y.Z` :
 
    ```bash
-   git tag v1.3.0
+   git tag v1.4.0
    git push origin main --tags
-   gh release create v1.3.0 --title "v1.3.0" --notes "Nouveautés…"
+   gh release create v1.4.0 --title "v1.4.0" --notes "Nouveautés…"
    ```
 
 Le Marketplace et HACS utilisent le **tag de release** comme version installée :

@@ -41,10 +41,14 @@
  *   temps  : datetime | time | date | timestamp | hour
  *   valeur : precipitation | rain | precipitation_amount | value | mm |
  *            precipitation_probability | probability | chance
+ *
+ * Entités weather.* : la prévision n'est plus dans les attributs, elle est
+ * demandée au service weather.get_forecasts (hourly puis twice_daily puis
+ * daily), mise en cache 10 min et rafraîchie automatiquement.
  * --------------------------------------------------------------------------- */
 
 /** Version du composant (semver), à incrémenter à chaque release. */
-const CARD_VERSION = "1.3.0";
+const CARD_VERSION = "1.4.0";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -126,6 +130,28 @@ const FORECAST_KEYS = [
   "forecast",
 ];
 
+/* Entités weather.* : Home Assistant ne publie plus la prévision dans les
+ * attributs (depuis 2024.8) ; elle ne récupère que par le service
+ * weather.get_forecasts. On demande la série la plus fine en premier. */
+const WEATHER_FEATURE_DAILY = 1;
+const WEATHER_FEATURE_HOURLY = 2;
+const WEATHER_FEATURE_TWICE_DAILY = 4;
+
+const FC_TTL_MS = 10 * 60 * 1000; // rafraîchissement des prévisions
+const FC_RETRY_MS = 2 * 60 * 1000; // délai avant nouvelle tentative après échec
+
+/** Types de prévision supportés par une entité weather.*, du plus fin au plus grossier. */
+function forecastTypesFor(stateObj) {
+  const f =
+    Number((stateObj && stateObj.attributes && stateObj.attributes.supported_features)) || 0;
+  const out = [];
+  if (f & WEATHER_FEATURE_HOURLY) out.push("hourly");
+  if (f & WEATHER_FEATURE_TWICE_DAILY) out.push("twice_daily");
+  if (f & WEATHER_FEATURE_DAILY) out.push("daily");
+  if (!out.length) out.push("hourly", "twice_daily", "daily");
+  return out;
+}
+
 /** Écart médian entre deux échéances, en ms (null si non calculable). */
 function medianStepMs(entries) {
   const times = entries
@@ -159,7 +185,11 @@ function parseForecast(stateObj, cfg) {
     }
   }
   if (!raw) return null;
+  return buildForecast(raw, cfg, chosenKey);
+}
 
+/** Normalise une série brute de prévisions (attribut ou weather.get_forecasts). */
+function buildForecast(raw, cfg, chosenKey) {
   const entries = [];
   let valueKey = null;
   const candidates = cfg.value_key
@@ -402,6 +432,8 @@ class MeteoDialCard extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._tempHistory = [];
+    /** Prévisions récupérées par service pour les entités weather.*. */
+    this._fcCache = {};
   }
 
   setConfig(config) {
@@ -446,6 +478,8 @@ class MeteoDialCard extends HTMLElement {
       ),
       items,
     };
+    // Nouvelle configuration : les prévisions en cache ne sont plus valables.
+    this._fcCache = {};
     this._signature = this._hass ? this._stateSignature(this._hass) : null;
     if (this._hass) this._render();
   }
@@ -569,6 +603,109 @@ class MeteoDialCard extends HTMLElement {
     return document.createElement("content-card-pluie-double-editor");
   }
 
+  /* ---------------- Prévision des entités weather.* ---------------------- */
+
+  /**
+   * Série de prévision d'une entité `weather.*`. Home Assistant ne publie plus
+   * la prévision dans les attributs : elle doit être demandée au service
+   * `weather.get_forecasts`. La valeur est mise en cache et rafraîchie toutes
+   * les 10 minutes (le premier appel est asynchrone, la carte se réaffiche
+   * dès la réponse).
+   */
+  _serviceForecast(item, stateObj) {
+    const id = item.entity;
+    if (!id.startsWith("weather.")) return null;
+    // forecast_attribute = choix explicite de l'utilisateur : on ne devine pas.
+    if (this._config.forecast_attribute) return null;
+
+    const entry = this._fcEntry(id);
+    const now = Date.now();
+    if (entry.fc && now - entry.at < FC_TTL_MS) return entry.fc;
+    if (entry.fetching) return entry.fc;
+    if (!entry.fc && entry.failAt && now - entry.failAt < FC_RETRY_MS) {
+      return null;
+    }
+    this._fetchForecast(item, stateObj, entry);
+    return entry.fc;
+  }
+
+  _fcEntry(id) {
+    if (!this._fcCache[id]) {
+      this._fcCache[id] = {
+        fc: null,
+        at: 0,
+        failAt: 0,
+        fetching: false,
+        failed: false,
+      };
+    }
+    return this._fcCache[id];
+  }
+
+  /** true tant que la prévision d'une entité weather.* est en cours de chargement. */
+  _forecastLoading(item) {
+    const id = item.entity;
+    if (!id.startsWith("weather.")) return false;
+    if (this._config.forecast_attribute) return false;
+    const entry = this._fcCache[id];
+    return !!entry && !entry.fc && !entry.failed;
+  }
+
+  /** Interroge weather.get_forecasts, type par type (hourly puis daily…). */
+  _fetchForecast(item, stateObj, entry) {
+    const hass = this._hass;
+    const id = item.entity;
+    if (!hass || typeof hass.callService !== "function") {
+      entry.failed = true;
+      return;
+    }
+    entry.fetching = true;
+    const types = forecastTypesFor(stateObj);
+
+    const attempt = (i) => {
+      if (i >= types.length) {
+        entry.fetching = false;
+        entry.failed = true;
+        entry.failAt = Date.now();
+        if (this.isConnected) this._render();
+        return;
+      }
+      const type = types[i];
+      Promise.resolve(
+        hass.callService(
+          "weather",
+          "get_forecasts",
+          { entity_id: id, type },
+          undefined,
+          false,
+          true
+        )
+      )
+        .then((res) => {
+          const payload = (res && res.response) || res || {};
+          const box = payload[id];
+          const raw = box && box.forecast;
+          const fc =
+            Array.isArray(raw) && raw.length
+              ? buildForecast(raw, this._config, `weather.get_forecasts:${type}`)
+              : null;
+          if (fc) {
+            entry.fc = fc;
+            entry.at = Date.now();
+            entry.failed = false;
+            entry.fetching = false;
+            if (this.isConnected) this._render();
+            return;
+          }
+          attempt(i + 1);
+        })
+        .catch(() => attempt(i + 1));
+    };
+    attempt(0);
+  }
+
+  /* ---------------------------------------------------------------------- */
+
   /** Géométrie des anneaux : 0 = extérieur, 1 = intérieur, 2 = encore plus intérieur. */
   _rings(n) {
     const rings = [];
@@ -663,9 +800,12 @@ class MeteoDialCard extends HTMLElement {
           temp: null,
         };
       }
-      const fc = parseForecast(stateObj, cfg);
+      const fc =
+        parseForecast(stateObj, cfg) || this._serviceForecast(item, stateObj);
       let vals = null;
-      let headline = "Prévision de précipitation indisponible";
+      let headline = this._forecastLoading(item)
+        ? "Chargement de la prévision…"
+        : "Prévision de précipitation indisponible";
       if (fc) {
         if (fc.coarse) {
           headline = "Prévision trop peu détaillée (minute/heure requise)";
