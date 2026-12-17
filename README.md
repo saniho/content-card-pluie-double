@@ -90,6 +90,8 @@ show_time_labels: true   # horaires à 1/4, 1/2 et 3/4 du cadran
 hide_titles: false   # true = masque la légende au-dessus du cercle
 show_trend: true     # affiche la tendance de température (↑↓)
 trend_window_min: 10 # fenêtre de calcul de la tendance (minutes)
+dry_threshold: 0.1   # optionnel : valeur ≤ ce seuil = « sec » (0.1 mm / 10 %)
+scale_max: 0.5       # optionnel : plafond de l'échelle de couleur
 ```
 
 ## Options
@@ -113,6 +115,8 @@ trend_window_min: 10 # fenêtre de calcul de la tendance (minutes)
 | `show_time_labels` | global | `true` | Affiche l'heure actuelle à 12 h puis l'heure à 1/4, 1/2 et 3/4 du cadran (heures absolues, recalculées au changement de minute) |
 | `show_trend` | global | `false` | Affiche la tendance de température (↑ montée / ↓ descente / → stable) à côté de la température dans le centre |
 | `trend_window_min` | global | `10` | Fenêtre de calcul de la tendance en minutes (1 à 60) |
+| `dry_threshold` | global ou entité | `0.1` mm / `10` % | Valeur à partir de laquelle une graduation est considérée comme « sec » (au-dessus → couleur de pluie) |
+| `scale_max` | global ou entité | auto | Plafond de l'échelle de couleur ; par défaut : le maximum de la fenêtre, avec un plancher de `0.3` mm (`100` pour les probabilités) |
 
 L'**heure actuelle** est affichée en haut, au-dessus du trait qui marque
 « maintenant ». Les autres horaires correspondent à **25 %, 50 % et 75 %** de la
@@ -122,6 +126,30 @@ recalent automatiquement sur l'horloge à chaque changement de minute.
 
 Quand `show_time_labels` est à `false`, les trois horaires intermédiaires sont
 masqués et le libellé **EN COURS** réapparaît en haut.
+
+### Couleurs des traits
+
+La couleur d'une graduation dépend de sa valeur, interpolée entre quatre
+paliers : gris `#B0BEC5` (sec) → bleu clair `#90CAF9` (25 %) → bleu `#29B6F6`
+(60 %) → bleu foncé `#0D47A1` (100 %). La longueur du trait code aussi
+l'intensité : sec ou sans donnée = 45 % de la hauteur de l'anneau, pluie
+maximale = 100 %.
+
+L'intensité est normalisée entre `dry_threshold` et `scale_max` :
+
+- en **mm** : seuil `0.1`, échelle sur le maximum de la fenêtre avec un
+  plancher de `0.3 mm` — un trait ne reste donc gris que s'il pleut vraiment
+  peu ou pas ;
+- en **%** : seuil `10`, échelle sur `100`.
+
+Les valeurs particulières : sec ou égal au seuil → gris (opacité `0.4`),
+sans donnée → gris très clair (opacité `0.15`), pluie → couleur de l'échelle
+(opacité `0.9`). Pour exagérer les faibles pluies, baissez `scale_max`
+(ex. `0.5`) ; pour classer plus vite en « sec », montez `dry_threshold`.
+Les deux options existent aussi **par entité** (`entities[].dry_threshold`,
+`entities[].scale_max`), ce qui permet de mélanger mm et % sur les deux
+anneaux. Tout est surchargeable en variables CSS (`--dt-empty`,
+`--dt-tick-opacity`, `--dt-tick-dry-opacity`, `--dt-tick-unknown-opacity`).
 
 ## Prévisions supportées
 
@@ -165,7 +193,7 @@ Formes acceptées :
   contenant `precip` ou `rain`)
 
 Les valeurs en **%** sont détectées automatiquement (seuil 10 %), sinon seuil
-0.1 (mm).
+0.1 (mm) ; les deux valeurs sont modifiables avec `dry_threshold`.
 
 ## Démo locale
 
@@ -175,7 +203,7 @@ généré en direct.
 
 ## Versions
 
-La version courante est **1.4.0**. Elle suit le
+La version courante est **1.5.0**. Elle suit le
 [versionnage sémantique](https://semver.org/lang/fr/) :
 
 - correctif → `1.0.1`
@@ -189,9 +217,9 @@ La version courante est **1.4.0**. Elle suit le
 3. créer le tag et la release GitHub `vX.Y.Z` :
 
    ```bash
-   git tag v1.4.0
+   git tag v1.5.0
    git push origin main --tags
-   gh release create v1.4.0 --title "v1.4.0" --notes "Nouveautés…"
+   gh release create v1.5.0 --title "v1.5.0" --notes "Nouveautés…"
    ```
 
 Le Marketplace et HACS utilisent le **tag de release** comme version installée :

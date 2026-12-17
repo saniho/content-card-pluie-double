@@ -23,6 +23,10 @@
  *   show_time_labels: true  # horaires à 1/4, 1/2 et 3/4 du cadran
  *   show_trend: false       # affiche la tendance de température (↑↓)
  *   trend_window_min: 10    # fenêtre de calcul de la tendance (minutes)
+ *   dry_threshold: 0.1      # optionnel : valeur ≤ seuil = « sec »
+ *                           # (défaut 0.1 mm / 10 %)
+ *   scale_max: 0.5          # optionnel : plafond de l'échelle de couleur
+ *                           # (défaut : max de la fenêtre, min 0.3 mm)
  *   center_entity: sensor.apimeteomarine_brest   # optionnel
  *   entities:
  *     - entity: sensor.apimeteomarine_brest      # anneau extérieur
@@ -48,7 +52,7 @@
  * --------------------------------------------------------------------------- */
 
 /** Version du composant (semver), à incrémenter à chaque release. */
-const CARD_VERSION = "1.4.0";
+const CARD_VERSION = "1.5.0";
 
 const TICKS_DEFAULT = 60;
 const DURATION_DEFAULT = 60;
@@ -88,6 +92,11 @@ const RAIN_STOPS = [
   [0.6, [41, 182, 246]],
   [1.0, [13, 71, 161]],
 ];
+
+/* Plancher de l'échelle en mm : sans cela, une fenêtre sans pluie (ou avec
+ * seulement 0.1 mm) rendrait l'échelle inutilisable et tous les traits
+ * resteraient gris. À 0.3 mm, la couleur bleue apparaît dès la faible pluie. */
+const SCALE_MIN_MM = 0.3;
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -288,9 +297,10 @@ function tickValues(fc, nowMs, durationMin, ticks) {
   return out;
 }
 
-function forecastHeadline(vals, durationMin, ticks, fc) {
-  const isProb = /prob|chance|percent/i.test(fc.valueKey || "");
-  const threshold = isProb ? 10 : 0.1;
+function forecastHeadline(vals, durationMin, ticks, fc, threshold) {
+  if (threshold === undefined || threshold === null) {
+    threshold = /prob|chance|percent/i.test(fc.valueKey || "") ? 10 : 0.1;
+  }
   const perTick = durationMin / ticks;
 
   const firstKnown = vals.findIndex((v) => v !== null);
@@ -345,12 +355,37 @@ function forecastHeadline(vals, durationMin, ticks, fc) {
   )} min`;
 }
 
-function intensityScale(fc, vals) {
+/** Nombre optionnel issu de la config (globale ou par entité) : null si absent. */
+function scaleOption(itemCfg, key) {
+  if (!itemCfg) return null;
+  const v = itemCfg[key];
+  if (v === undefined || v === null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function intensityScale(fc, vals, itemCfg) {
   const isProb = /prob|chance|percent/i.test(fc.valueKey || "");
   const known = (vals || []).filter((v) => v !== null);
-  const threshold = isProb ? 10 : 0.1;
+  const cfgThreshold = scaleOption(itemCfg, "dry_threshold");
+  const threshold =
+    cfgThreshold !== null && cfgThreshold >= 0
+      ? cfgThreshold
+      : isProb
+        ? 10
+        : 0.1;
   const maxVal = known.length ? Math.max(...known) : 0;
-  const scaleMax = isProb ? 100 : Math.max(maxVal, threshold, 1);
+  const cfgMax = scaleOption(itemCfg, "scale_max");
+  let scaleMax;
+  if (cfgMax !== null && cfgMax > threshold) {
+    scaleMax = cfgMax;
+  } else if (isProb) {
+    scaleMax = 100;
+  } else {
+    scaleMax = Math.max(maxVal, threshold, SCALE_MIN_MM);
+  }
+  // Jamais de division par zéro (échelle plate si le seuil dépasse le plafond).
+  if (scaleMax <= threshold) scaleMax = threshold + 1;
   return { threshold, scaleMax };
 }
 
@@ -460,6 +495,11 @@ class MeteoDialCard extends HTMLElement {
     if (!items.length) {
       throw new Error("Définissez au moins une entité valide.");
     }
+    // Option numérique facultative (absente, vide ou invalide → undefined).
+    const optNum = (v) =>
+      v === undefined || v === null || v === "" || !Number.isFinite(Number(v))
+        ? undefined
+        : Number(v);
     this._config = {
       ...config,
       ticks: Math.max(1, Math.floor(Number(config.ticks) || TICKS_DEFAULT)),
@@ -468,6 +508,8 @@ class MeteoDialCard extends HTMLElement {
         30,
         Math.max(8, Number(config.tick_length) || TICK_LENGTH_DEFAULT)
       ),
+      dry_threshold: optNum(config.dry_threshold),
+      scale_max: optNum(config.scale_max),
       hide_titles: config.hide_titles === true || config.hide_titles === "true",
       show_time_labels:
         config.show_time_labels !== false && config.show_time_labels !== "false",
@@ -726,7 +768,7 @@ class MeteoDialCard extends HTMLElement {
   }
 
   _renderTicks(vals, ring, cfg, fc) {
-    const { threshold, scaleMax } = intensityScale(fc, vals);
+    const { threshold, scaleMax } = intensityScale(fc, vals, cfg);
     const angleStep = 360 / cfg.ticks;
     const x = 100 - ring.width / 2;
     // Longueur minimale d'un tick (sec/inconnu) rapportée à la hauteur de l'anneau.
@@ -810,8 +852,16 @@ class MeteoDialCard extends HTMLElement {
         if (fc.coarse) {
           headline = "Prévision trop peu détaillée (minute/heure requise)";
         } else {
+          const itemCfg = { ...cfg, ...item };
           vals = tickValues(fc, now, cfg.duration_min, cfg.ticks);
-          headline = forecastHeadline(vals, cfg.duration_min, cfg.ticks, fc);
+          const { threshold } = intensityScale(fc, vals, itemCfg);
+          headline = forecastHeadline(
+            vals,
+            cfg.duration_min,
+            cfg.ticks,
+            fc,
+            threshold
+          );
         }
       }
       return {
@@ -828,7 +878,7 @@ class MeteoDialCard extends HTMLElement {
     let ticksHtml = "";
     data.forEach((d, i) => {
       ticksHtml += d.fc
-        ? this._renderTicks(d.vals, rings[i], cfg, d.fc)
+        ? this._renderTicks(d.vals, rings[i], { ...cfg, ...d.item }, d.fc)
         : this._renderTicks(null, rings[i], cfg, { valueKey: "" });
     });
 
@@ -1314,6 +1364,20 @@ class MeteoDialCardEditor extends HTMLElement {
             <label>Longueur traits</label>
             <input type="number" min="8" max="30" data-path="tick_length"
               value="${c.tick_length ?? 14}">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>Seuil « sec » (mm ou %)</label>
+            <input type="number" min="0" step="0.05" data-path="dry_threshold"
+              placeholder="auto : 0.1 mm / 10 %"
+              value="${c.dry_threshold ?? ""}">
+          </div>
+          <div class="field">
+            <label>Échelle max (mm ou %)</label>
+            <input type="number" min="0" step="0.05" data-path="scale_max"
+              placeholder="auto : max de la fenêtre"
+              value="${c.scale_max ?? ""}">
           </div>
         </div>
 
